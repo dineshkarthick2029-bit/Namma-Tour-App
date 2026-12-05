@@ -2,7 +2,7 @@
 // Service worker. Bump CACHE_NAME whenever you change a file to force
 // fresh caching on next open.
 
-const CACHE_NAME = 'namma-tour-v30'; // bumped: 7 languages, map, SOS, fare, phrasebook
+const CACHE_NAME = 'namma-tour-v31'; // bumped: offline booking queue
 
 const FILES_TO_CACHE = [
   './',
@@ -24,6 +24,8 @@ const FILES_TO_CACHE = [
   './map-online.js',
   './map-offline.js',
   './dk-assistant.js',
+  './features-extra.js',
+  './booking-queue.js',
   './firebase-config.js',
   './gemini-assistant.js', // legacy — safe to keep, ignored if unused
   './manifest.json',
