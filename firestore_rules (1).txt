@@ -1,0 +1,95 @@
+rules_version = '2';
+
+// Namma Tour — Firestore security rules (v2, with admin)
+//
+// HOW TO USE:
+//   1. Firebase Console → Build → Firestore Database → Rules tab
+//   2. Replace everything with this file's contents
+//   3. Publish
+//
+// What changed vs v1:
+//   • Added an `admins` collection — user IDs listed there get delete
+//     rights on the `tips` collection (and update for edits).
+//   • Non-admin users can still only CREATE tips (never edit/delete).
+//   • Backups rules unchanged (public get by code, no list).
+//
+// HOW TO MAKE YOURSELF ADMIN:
+//   1. Enable Firebase Auth (Email/Password) in the console
+//   2. Create your admin account (email + password) in Authentication
+//   3. In Firestore → Data → start collection `admins`
+//      • Doc ID = your Firebase Auth UID (found in Authentication tab)
+//      • Field: `email` (string, your email) — anything else optional
+//   4. Sign in on the Admin tab in the app
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- admins ----------
+    // Only readable by an authenticated user whose UID matches the doc ID.
+    // This stops any user from listing who the admins are.
+    match /admins/{adminId} {
+      allow get: if request.auth != null && request.auth.uid == adminId;
+      allow list: if false;
+      // Only editable from the Firebase console (server-side). Never from
+      // the app — a compromise of the app could otherwise self-promote.
+      allow write: if false;
+    }
+
+    // ---------- tips ----------
+    // Community feed. Anyone can read; anyone can CREATE.
+    // Only admins can UPDATE (edit) or DELETE.
+    match /tips/{tipId} {
+      allow read: if true;
+
+      allow create: if request.resource.data.keys().hasAll(['place', 'text', 'type', 'date'])
+                    && request.resource.data.place is string
+                    && request.resource.data.place.size() < 200
+                    && request.resource.data.text is string
+                    && request.resource.data.text.size() < 2000
+                    && request.resource.data.type in ['recommend', 'warning', 'urgent'];
+
+      // Admin-only edit / delete
+      allow update, delete: if isAdmin();
+
+      // Helper — is the requester an admin?
+      function isAdmin() {
+        return request.auth != null
+            && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      }
+    }
+
+    // ---------- backups ----------
+    // Each doc ID is the user's own backup code (NT-XXXX-XXXX). Knowing
+    // the code is the only "credential" — same trust model as the app.
+    // List is blocked so nobody can enumerate all backups.
+    match /backups/{backupId} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if request.resource.data.keys().hasAny(['tips', 'trackHistory', 'savedPlaceIds', 'updatedAt']);
+    }
+
+    // ---------- bookingRequests ----------
+    // Offline booking queue. Anyone can create a request (doc ID = request id).
+    // Nobody can read or list from the app; view them in the Firebase console.
+    // Re-sending the SAME data (a retry) is allowed so it never duplicates.
+    match /bookingRequests/{reqId} {
+      allow get, list, delete: if false;
+      allow create: if request.resource.data.keys().hasAll(['requestId', 'place', 'date', 'guests', 'createdAt'])
+                    && request.resource.data.requestId == reqId
+                    && request.resource.data.place is string
+                    && request.resource.data.place.size() < 200
+                    && request.resource.data.date is string
+                    && request.resource.data.date.size() <= 10
+                    && request.resource.data.guests is number
+                    && request.resource.data.guests >= 1
+                    && request.resource.data.guests <= 50
+                    && (!('notes' in request.resource.data) || request.resource.data.notes.size() < 600);
+      allow update: if request.resource.data == resource.data;
+    }
+
+    // Everything else closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
